@@ -10,17 +10,24 @@
 
 ---
 
-## いまの操作（仮）
+## いまの操作
 
-| 操作 | キーボード1人 | キーボード左（分割時） | キーボード右（分割時） | ゲームパッド |
+**確定しているのは「移動」だけです。** それ以外は企画書「LINKED ROOMS」の操作方法スライドを元にした仮の割り当てで、
+プレイヤーにできることが決まったら変わります。キーボードは「一応遊べる」ための仮の割り当てです。
+
+| 操作 | ゲームパッド | キーボード1人 | キーボード左（分割時） | キーボード右（分割時） |
 |---|---|---|---|---|
-| 移動 Move | WASD / 矢印 | WASD | 矢印キー | 左スティック |
-| 視点 Look | マウス | なし | なし | 右スティック |
-| ジャンプ Jump | Space | Space | Enter | A（下） |
-| 攻撃 Attack | 左クリック | F | 右Ctrl | X（左） |
-| 調べる Interact | E | E | 右Shift | Y（上） |
-| ダッシュ Sprint | 左Shift | 左Shift | `/` | 左スティック押し込み |
-| ポーズ Pause | Esc | Esc | Backspace | Start |
+| 移動 Move | 左スティック | WASD / 矢印 | WASD | 矢印キー |
+| 走る Run | B / Y | 左Shift | 左Shift | 右Shift |
+| 押す・引く Grab | A / X | Space | Space | Enter |
+| 狙う Aim | LT | 右クリック | F | `.` |
+| 狙う方向 AimStick | 右スティック | （AimPoint を使う） | なし | なし |
+| 銃を撃つ Fire | RT | 左クリック | G | `/` |
+| 能力切り替え SwitchAbility | LB（前）/ RB（次） | Q / E / ホイール | Q / E | `;` / `'` |
+| ポーズ Pause | Start | Esc | Esc | Backspace |
+
+※ 銃の能力（ワープ・複製）などのギミックはまだ確定していません。入力側は「狙う・撃つ・切り替え」だけ用意してあります。
+※ キーボードの人には右スティックがないので、`AimStick` が 0 のときはキャラの向きで狙う、などゲーム側で決めてください。
 
 UI（メニュー）: 決定 = Space / Enter / A、戻る = Esc / Backspace / B / Start
 
@@ -38,8 +45,13 @@ input.PlayerJoined += slot => SpawnCharacter(slot.Index);
 var me = input.GetPlayer(playerIndex);
 if (me.IsJoined)
 {
-    Vector2 move = me.Move;
-    if (me.JumpPressedThisFrame) Jump();
+    Vector2 move = me.Move;            // x=左右, y=奥手前
+    float speed = me.RunHeld ? runSpeed : walkSpeed;
+    if (me.GrabPressedThisFrame) TryGrab();
+    if (me.GrabReleasedThisFrame) Release();
+    if (me.AimHeld && me.FirePressedThisFrame) Shoot(me.AimStick);
+    int sw = me.SwitchAbilityThisFrame; // -1 / 0 / +1
+    if (sw != 0) SwitchAbility(sw);
 }
 
 input.SetModeAll(InputMode.UI);  // ポーズ時は全員メニュー操作へ
@@ -72,17 +84,17 @@ input.SetMaxPlayers(1);          // 1人用: どのデバイスでも 1P を操�
    ```csharp
    if (me.WasPressedThisFrame("Dodge")) Dodge();
    ```
-3. 正式に使うなら `PlayerInputSlot.cs` の「▼ 操作の定義」に追加する（`jump` の書き方を真似する）:
+3. 正式に使うなら `PlayerInputSlot.cs` の「▼ 操作の定義」に追加する（`fire` の書き方を真似する）:
    - フィールド: `readonly InputAction ... dodge;`
    - コンストラクタ: `dodge = playerMap.FindAction("Dodge", true);`
    - 値: `public bool DodgePressedThisFrame => Ready && dodge.WasPressedThisFrame();`
    - イベントがほしいなら `event Action DodgePressed` を作り、コンストラクタで `+=`、`Dispose()` で `-=`
 
-### 3. 操作を消す（例: 視点 Look を使わない）
+### 3. 操作を消す（例: 狙うボタン Aim をなくして、常に右スティックで狙う）
 
-1. `PlayerInputSlot.cs` から `Look` プロパティ、`look` フィールド、`FindAction("Look")` を消す
-2. `GameControls.inputactions` から `Look` アクションを消して保存
-3. コンパイルエラーが出た場所（`Look` を使っていたコード）を直す
+1. `PlayerInputSlot.cs` から `AimHeld` プロパティ、`aim` フィールド、`FindAction("Aim")` を消す
+2. `GameControls.inputactions` から `Aim` アクションを消して保存
+3. コンパイルエラーが出た場所（`AimHeld` を使っていたコード）を直す
 
 ### 4. 人数・キーボードの使い方を変える
 

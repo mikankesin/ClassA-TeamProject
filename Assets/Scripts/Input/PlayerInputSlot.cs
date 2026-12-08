@@ -62,33 +62,60 @@ public sealed class PlayerInputSlot
     //    アクション名は GameControls.inputactions の Player マップと一致させること。
     // ====================================================================
 
-    // ---- 値（毎フレーム読む） ----
+    //    確定しているのは「見下ろし視点」と「移動（Move）」だけ。
+    //    それ以外（走る・押す引く・銃）は企画書の操作方法スライドを元にした【仮】。
+    //    プレイヤーにできることが決まったら、ここを増やす / 消す。
+    //    仮のパッド配置: B,Y=走る / A,X=押す・引く / LT=狙う / RT=撃つ / LB,RB=銃の能力切り替え
 
-    /// <summary>移動。-1..1 の2D入力。</summary>
+    // ---- 移動 ----
+
+    /// <summary>移動。-1..1 の2D入力。見下ろしなので x=左右, y=奥手前 として使う。</summary>
     public Vector2 Move => move.ReadValue<Vector2>();
+    /// <summary>走るボタンを押している間 true（パッド: B / Y）。</summary>
+    public bool RunHeld => run.IsPressed();
+
+    // ---- オブジェクトを押す / 引く（押している間つかむ想定） ----
+
+    public bool GrabHeld => grab.IsPressed();
+    public bool GrabPressedThisFrame => Ready && grab.WasPressedThisFrame();
+    public bool GrabReleasedThisFrame => grab.WasReleasedThisFrame();
+
+    // ---- 銃（ギミックはまだ仮。仕様が決まったらここを調整） ----
+
+    /// <summary>狙うボタンを押している間 true（パッド: LT）。</summary>
+    public bool AimHeld => aim.IsPressed();
     /// <summary>
-    /// 視点。マウスはピクセル移動量、パッドはスティック値(-1..1) で大きさが違うので、
-    /// CurrentScheme を見て感度を分けること。キーボード分割時は割り当てなし（常に 0）。
-    /// 視点操作を使わないゲームなら削除してよい。
+    /// 狙う方向（パッドの右スティック、-1..1）。キーボードの人は常に 0 なので、
+    /// 0 のときはキャラの向き（または Move）を使う、などゲーム側で決めること。
     /// </summary>
-    public Vector2 Look => look.ReadValue<Vector2>();
+    public Vector2 AimStick => aimStick.ReadValue<Vector2>();
+    /// <summary>
+    /// マウスカーソルの画面座標（キーボード+マウスの人だけ）。
+    /// 地面に Raycast して狙う位置を出す用。それ以外の人は 0。
+    /// </summary>
+    public Vector2 AimPoint => aimPoint.ReadValue<Vector2>();
 
-    public bool JumpHeld => jump.IsPressed();
-    public bool AttackHeld => attack.IsPressed();
-    public bool SprintHeld => sprint.IsPressed();
+    public bool FireHeld => fire.IsPressed();
+    public bool FirePressedThisFrame => Ready && fire.WasPressedThisFrame();
 
-    // ---- 押した瞬間（このフレームに押されたか） ----
+    /// <summary>
+    /// このフレームの能力切り替え。-1 = 前（LB）、+1 = 次（RB）、0 = なし。
+    /// 能力が2つ（ワープ / 複製）だけなら、どちらでも「切り替え」として扱えばよい。
+    /// </summary>
+    public int SwitchAbilityThisFrame =>
+        Ready && switchAbility.WasPressedThisFrame() ? Math.Sign(switchAbility.ReadValue<float>()) : 0;
 
-    public bool JumpPressedThisFrame => Ready && jump.WasPressedThisFrame();
-    public bool AttackPressedThisFrame => Ready && attack.WasPressedThisFrame();
-    public bool InteractPressedThisFrame => Ready && interact.WasPressedThisFrame();
+    // ---- その他 ----
+
     public bool PausePressedThisFrame => Ready && pause.WasPressedThisFrame();
 
     // ---- イベント（OnEnable で +=、OnDisable で -= すること） ----
 
-    public event Action JumpPressed;
-    public event Action AttackPressed;
-    public event Action InteractPressed;
+    public event Action GrabPressed;
+    public event Action GrabReleased;
+    public event Action FirePressed;
+    /// <summary>能力切り替え。引数は -1（前）/ +1（次）。</summary>
+    public event Action<int> AbilitySwitched;
     /// <summary>Player モードでポーズボタンが押された。</summary>
     public event Action PausePressed;
     /// <summary>UI モードでキャンセルが押された。</summary>
@@ -113,7 +140,7 @@ public sealed class PlayerInputSlot
 
     // 操作を追加したら、ここに InputAction のフィールドを足す
     readonly InputActionMap playerMap, uiMap;
-    readonly InputAction move, look, jump, attack, interact, sprint, pause, cancel;
+    readonly InputAction move, run, grab, aim, aimStick, aimPoint, fire, switchAbility, pause, cancel;
 
     bool solo;
     int joinedFrame = -1;
@@ -134,18 +161,21 @@ public sealed class PlayerInputSlot
 
         // 操作を追加したら、ここで FindAction する（名前は inputactions と同じに）
         move = playerMap.FindAction("Move", true);
-        look = playerMap.FindAction("Look", true);
-        jump = playerMap.FindAction("Jump", true);
-        attack = playerMap.FindAction("Attack", true);
-        interact = playerMap.FindAction("Interact", true);
-        sprint = playerMap.FindAction("Sprint", true);
+        run = playerMap.FindAction("Run", true);
+        grab = playerMap.FindAction("Grab", true);
+        aim = playerMap.FindAction("Aim", true);
+        aimStick = playerMap.FindAction("AimStick", true);
+        aimPoint = playerMap.FindAction("AimPoint", true);
+        fire = playerMap.FindAction("Fire", true);
+        switchAbility = playerMap.FindAction("SwitchAbility", true);
         pause = playerMap.FindAction("Pause", true);
         cancel = uiMap.FindAction("Cancel", true);
 
         // イベントを出したい操作は、ここと Dispose() の両方に書く
-        jump.performed += OnJump;
-        attack.performed += OnAttack;
-        interact.performed += OnInteract;
+        grab.performed += OnGrab;
+        grab.canceled += OnGrabReleased;
+        fire.performed += OnFire;
+        switchAbility.performed += OnSwitchAbility;
         pause.performed += OnPause;
         cancel.performed += OnCancel;
         foreach (var map in Asset.actionMaps) map.actionTriggered += OnAnyAction;
@@ -202,9 +232,10 @@ public sealed class PlayerInputSlot
     internal void Dispose()
     {
         Leave();
-        jump.performed -= OnJump;
-        attack.performed -= OnAttack;
-        interact.performed -= OnInteract;
+        grab.performed -= OnGrab;
+        grab.canceled -= OnGrabReleased;
+        fire.performed -= OnFire;
+        switchAbility.performed -= OnSwitchAbility;
         pause.performed -= OnPause;
         cancel.performed -= OnCancel;
         foreach (var map in Asset.actionMaps) map.actionTriggered -= OnAnyAction;
@@ -260,9 +291,16 @@ public sealed class PlayerInputSlot
 
     // ---------------- コールバック ----------------
 
-    void OnJump(InputAction.CallbackContext _) { if (Ready) JumpPressed?.Invoke(); }
-    void OnAttack(InputAction.CallbackContext _) { if (Ready) AttackPressed?.Invoke(); }
-    void OnInteract(InputAction.CallbackContext _) { if (Ready) InteractPressed?.Invoke(); }
+    void OnGrab(InputAction.CallbackContext _) { if (Ready) GrabPressed?.Invoke(); }
+    void OnGrabReleased(InputAction.CallbackContext _) => GrabReleased?.Invoke();
+    void OnFire(InputAction.CallbackContext _) { if (Ready) FirePressed?.Invoke(); }
+
+    void OnSwitchAbility(InputAction.CallbackContext ctx)
+    {
+        if (!Ready) return;
+        var direction = Math.Sign(ctx.ReadValue<float>());
+        if (direction != 0) AbilitySwitched?.Invoke(direction);
+    }
     void OnPause(InputAction.CallbackContext _) { if (Ready) PausePressed?.Invoke(); }
     void OnCancel(InputAction.CallbackContext _) { if (Ready) CancelPressed?.Invoke(); }
 
