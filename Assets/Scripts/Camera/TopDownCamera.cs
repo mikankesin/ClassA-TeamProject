@@ -1,17 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
-#pragma warning disable CS0169, CS0414, CS0649
-
 /// <summary>
 /// 見下ろしカメラ。Main Camera に付ける。
 /// 2人のプレイヤー（左右の部屋）が両方とも画面に入るように、位置と高さを自動で調整する。
-///
-/// 決めてよいこと（担当者の判断で）:
-///   ・真上から見るか、斜め上から見るか（angle）
-///   ・Perspective にするか Orthographic にするか
-///   ・常に部屋全体を映すか、プレイヤーに合わせてズームするか
 /// </summary>
 [RequireComponent(typeof(Camera))]
 public class TopDownCamera : MonoBehaviour
@@ -19,26 +11,21 @@ public class TopDownCamera : MonoBehaviour
     [Header("角度・距離")]
     [Tooltip("見下ろす角度（90 = 真上、60 くらいで斜め上から）")]
     [SerializeField, Range(30f, 90f)] float angle = 60f;
-
     [Tooltip("一番寄ったときのカメラの距離")]
     [SerializeField] float minDistance = 10f;
-
     [Tooltip("一番引いたときのカメラの距離")]
     [SerializeField] float maxDistance = 25f;
-
     [Tooltip("画面の端に残す余白（m）。プレイヤーが画面ギリギリにならないように")]
     [SerializeField] float padding = 2f;
 
     [Header("追従")]
     [Tooltip("目標位置に追いつくまでのおおよその時間（秒）。0 で即座に追従")]
     [SerializeField] float smoothTime = 0.3f;
-
     [Tooltip("プレイヤーがいないときに映す場所（部屋の中心など）")]
     [SerializeField] Transform defaultFocus;
 
     /// <summary>映す対象（プレイヤー）。</summary>
     readonly List<Transform> targets = new List<Transform>();
-
     Camera cam;
     Vector3 velocity;
 
@@ -50,22 +37,42 @@ public class TopDownCamera : MonoBehaviour
     /// <summary>映す対象を追加する（PlayerSpawner から呼ばれる）。同じものは二重に追加しない。</summary>
     public void AddTarget(Transform target)
     {
-        // TODO: targets に追加する（null と重複は無視）。
+        if (target == null || targets.Contains(target)) return;
+        targets.Add(target);
     }
 
     /// <summary>映す対象から外す（PlayerSpawner から呼ばれる）。</summary>
     public void RemoveTarget(Transform target)
     {
-        // TODO: targets から外す。
+        if (target == null) return;
+        targets.Remove(target);
     }
 
     void LateUpdate()
     {
-        // TODO: 1. targets から Destroy 済み（null）のものを取り除く
-        //       2. CalculateFocusPoint() で注視点、CalculateDistance() で距離を出す
-        //       3. 注視点から angle の方向へ distance 離れた位置を目標にして、SmoothDamp で近づける
-        //       4. 注視点の方を向く
-        //       ※ プレイヤーの移動が終わってから動かすため LateUpdate で行う
+        // 1. targets から Destroy 済み（null）のものを取り除く
+        targets.RemoveAll(t => t == null);
+
+        // 2. 注視点と距離を出す
+        Vector3 focusPoint = CalculateFocusPoint();
+        float distance = CalculateDistance();
+
+        // 3. 注視点から angle の方向（手前上空）へ distance 離れた位置を目標にする
+        Quaternion rot = Quaternion.Euler(angle, 0f, 0f);
+        Vector3 desiredPosition = focusPoint - (rot * Vector3.forward) * distance;
+
+        // SmoothDamp で滑らかに移動（smoothTime が 0 以下なら即座に移動）
+        if (smoothTime > 0f)
+        {
+            transform.position = Vector3.SmoothDamp(transform.position, desiredPosition, ref velocity, smoothTime);
+        }
+        else
+        {
+            transform.position = desiredPosition;
+        }
+
+        // 4. 注視点の方を向く（angle が 90度の真上でも回転が暴れないよう rot をそのまま適用）
+        transform.rotation = rot;
     }
 
     /// <summary>
@@ -74,8 +81,13 @@ public class TopDownCamera : MonoBehaviour
     /// </summary>
     Vector3 CalculateFocusPoint()
     {
-        // TODO: GetTargetBounds().center を返す。targets が空なら defaultFocus の位置。
-        return Vector3.zero;
+        if (targets.Count == 0)
+        {
+            if (defaultFocus != null) return defaultFocus.position;
+            return transform.position + transform.forward * minDistance;
+        }
+
+        return GetTargetBounds().center;
     }
 
     /// <summary>
@@ -84,22 +96,62 @@ public class TopDownCamera : MonoBehaviour
     /// </summary>
     float CalculateDistance()
     {
-        // TODO: GetTargetBounds() の大きさ + padding と、カメラの視野角(cam.fieldOfView)・
-        //       画面比(cam.aspect)から必要な距離を計算し、Mathf.Clamp で範囲に収める。
-        //       Orthographic にする場合は、距離ではなく cam.orthographicSize を変える。
-        return minDistance;
+        if (targets.Count <= 1) return minDistance;
+
+        Bounds bounds = GetTargetBounds();
+
+        // 上下・左右の必要サイズに余白（padding * 2）を足す
+        float width = bounds.size.x + padding * 2f;
+        float depth = bounds.size.z + padding * 2f;
+
+        // 斜め（angle）から見下ろす場合、奥行き(Z)が画面の縦方向に投影される長さを補正
+        float radAngle = angle * Mathf.Deg2Rad;
+        float projectedHeight = depth * Mathf.Sin(radAngle);
+
+        // 画面の縦横比（aspect）を考慮して、縦と横のどちらを基準にすべきか判定
+        float requiredVerticalSize = Mathf.Max(projectedHeight, width / cam.aspect);
+
+        if (cam.orthographic)
+        {
+            // Orthographic の場合は orthographicSize を変更し、カメラ距離は固定値を返す
+            cam.orthographicSize = Mathf.Clamp(requiredVerticalSize * 0.5f, minDistance * 0.5f, maxDistance * 0.5f);
+            return maxDistance;
+        }
+
+        // Perspective の場合：視野角（FOV）から必要なカメラ距離を三角関数で計算
+        float halfFovRad = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+        float requiredDistance = (requiredVerticalSize * 0.5f) / Mathf.Tan(halfFovRad);
+
+        return Mathf.Clamp(requiredDistance, minDistance, maxDistance);
     }
 
     /// <summary>全対象を囲む範囲を返す。</summary>
     Bounds GetTargetBounds()
     {
-        // TODO: 最初の対象の位置で Bounds を作り、残りを Encapsulate する。
-        return new Bounds(transform.position, Vector3.zero);
+        if (targets.Count == 0)
+        {
+            return new Bounds(transform.position, Vector3.zero);
+        }
+
+        Bounds bounds = new Bounds(targets[0].position, Vector3.zero);
+        for (int i = 1; i < targets.Count; i++)
+        {
+            bounds.Encapsulate(targets[i].position);
+        }
+        return bounds;
     }
 
     /// <summary>今の対象に合わせて、補間なしで即座に位置を合わせる（シーン開始時・リスポーン時用）。</summary>
     public void SnapToTargets()
     {
-        // TODO: LateUpdate と同じ計算をして、SmoothDamp を使わずに位置と向きを直接設定する。
+        targets.RemoveAll(t => t == null);
+
+        Vector3 focusPoint = CalculateFocusPoint();
+        float distance = CalculateDistance();
+
+        Quaternion rot = Quaternion.Euler(angle, 0f, 0f);
+        transform.position = focusPoint - (rot * Vector3.forward) * distance;
+        transform.rotation = rot;
+        velocity = Vector3.zero;
     }
 }
