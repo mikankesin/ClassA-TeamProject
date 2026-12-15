@@ -28,6 +28,12 @@ public class AudioManager : MonoBehaviour
     [Tooltip("BGM を切り替えるときのフェード時間（秒）")]
     [SerializeField] float bgmFadeDuration = 1f;
 
+    [Tooltip("ゲームで使う音の一覧（Assets/Data/Audio/SoundLibrary.asset）")]
+    [SerializeField] SoundLibrary library;
+
+    /// <summary>ゲームで使う音の一覧。例: AudioManager.Instance.PlaySe(AudioManager.Instance.Library.UiSubmit)</summary>
+    public SoundLibrary Library => library;
+
     const string MasterVolumeKey = "Audio.MasterVolume";
     const string BgmVolumeKey = "Audio.BgmVolume";
     const string SeVolumeKey = "Audio.SeVolume";
