@@ -33,6 +33,7 @@ public class PlayerMovement : MonoBehaviour
     public bool IsMoving => Velocity.sqrMagnitude > 0.01f;
 
     Vector2 moveInput;
+    CharacterController controller;
 
     void Awake()
     {
