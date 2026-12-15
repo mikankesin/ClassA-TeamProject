@@ -1,0 +1,121 @@
+using System.Collections;
+using UnityEngine;
+
+// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
+#pragma warning disable CS0169, CS0414, CS0649
+
+/// <summary>
+/// BGM と効果音を鳴らす窓口。シーンをまたいで1つだけ存在する。
+///
+/// 使い方:
+///   AudioManager.Instance.PlayBgm(clip);
+///   AudioManager.Instance.PlaySe(clip);                      // 画面全体に鳴らす（UI 音など）
+///   AudioManager.Instance.PlaySeAt(clip, transform.position); // その場所から鳴らす（足音・ギミック音など）
+///
+/// 音量は 0..1。設定画面から SetXxxVolume を呼び、SaveVolumes で保存する。
+/// AudioMixer を使う形に変えてもよい（その場合は音量設定を Mixer の Exposed Parameter に流す）。
+/// </summary>
+public class AudioManager : MonoBehaviour
+{
+    public static AudioManager Instance { get; private set; }
+
+    [Tooltip("BGM 用。クロスフェードするため2つ用意する（Loop にチェック）")]
+    [SerializeField] AudioSource[] bgmSources = new AudioSource[2];
+
+    [Tooltip("効果音用（PlayOneShot で鳴らす）")]
+    [SerializeField] AudioSource seSource;
+
+    [Tooltip("BGM を切り替えるときのフェード時間（秒）")]
+    [SerializeField] float bgmFadeDuration = 1f;
+
+    const string MasterVolumeKey = "Audio.MasterVolume";
+    const string BgmVolumeKey = "Audio.BgmVolume";
+    const string SeVolumeKey = "Audio.SeVolume";
+
+    public float MasterVolume { get; private set; } = 1f;
+    public float BgmVolume { get; private set; } = 0.7f;
+    public float SeVolume { get; private set; } = 1f;
+
+    /// <summary>今流れている BGM（無ければ null）。</summary>
+    public AudioClip CurrentBgm { get; private set; }
+
+    int activeBgmIndex;
+    Coroutine bgmFadeRoutine;
+
+    void Awake()
+    {
+        // TODO: すでに Instance があれば自分を Destroy、なければ Instance = this にして DontDestroyOnLoad。
+        //       LoadVolumes() → ApplyVolumes()。
+    }
+
+    // ---------------- BGM ----------------
+
+    /// <summary>BGM を流す。同じ曲が流れていれば何もしない。今の曲からはクロスフェードで切り替える。</summary>
+    public void PlayBgm(AudioClip clip)
+    {
+        // TODO: clip が null か CurrentBgm と同じなら何もしない。
+        //       使っていない方の bgmSource に clip を入れて再生し、CrossFadeRoutine で入れ替える。
+    }
+
+    /// <summary>BGM を止める（フェードアウト）。</summary>
+    public void StopBgm()
+    {
+        // TODO: 今の bgmSource をフェードアウトして止める。CurrentBgm = null。
+    }
+
+    IEnumerator CrossFadeRoutine(AudioSource from, AudioSource to)
+    {
+        // TODO: bgmFadeDuration 秒かけて from の音量を 0、to の音量を BGM 音量にする。終わったら from を Stop。
+        //       ポーズ中でも進むよう Time.unscaledDeltaTime を使う。
+        yield break;
+    }
+
+    // ---------------- 効果音 ----------------
+
+    /// <summary>効果音を鳴らす（場所に関係なく同じ大きさで聞こえる）。</summary>
+    public void PlaySe(AudioClip clip, float volumeScale = 1f)
+    {
+        // TODO: seSource.PlayOneShot(clip, volumeScale)。clip が null なら何もしない。
+    }
+
+    /// <summary>効果音をその場所から鳴らす。</summary>
+    public void PlaySeAt(AudioClip clip, Vector3 position, float volumeScale = 1f)
+    {
+        // TODO: AudioSource.PlayClipAtPoint(clip, position, 実際の効果音の音量 × volumeScale)。
+        //       見下ろしでカメラが遠いと小さく聞こえるので、聞こえ方を見て PlaySe と使い分ける。
+    }
+
+    // ---------------- 音量 ----------------
+
+    public void SetMasterVolume(float volume)
+    {
+        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
+    }
+
+    public void SetBgmVolume(float volume)
+    {
+        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
+    }
+
+    public void SetSeVolume(float volume)
+    {
+        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
+    }
+
+    /// <summary>今の音量設定を AudioSource に反映する。</summary>
+    void ApplyVolumes()
+    {
+        // TODO: 再生中の BGM の音量 = MasterVolume × BgmVolume、seSource の音量 = MasterVolume × SeVolume。
+    }
+
+    /// <summary>音量設定を保存する（設定画面を閉じるときに呼ぶ）。</summary>
+    public void SaveVolumes()
+    {
+        // TODO: PlayerPrefs に3つ保存して PlayerPrefs.Save()。
+    }
+
+    void LoadVolumes()
+    {
+        // TODO: PlayerPrefs から読む（無ければ今の初期値のまま）。
+    }
+}
