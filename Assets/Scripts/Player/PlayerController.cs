@@ -37,12 +37,30 @@ public class PlayerController : MonoBehaviour
     /// </summary>
     public void Initialize(PlayerInputSlot input)
     {
+        if (input == null)
+            return;
+
+        InputSlot = input;
+        PlayerIndex = input.Index;
+
+        CanControl = true;
+        movement.Stop();
+
         // TODO: InputSlot と PlayerIndex（input.Index）を保存する。
         //       必要ならプレイヤー番号で色を変える等の初期化もここで。
     }
 
     void Update()
     {
+        if (InputSlot == null ||
+            !InputSlot.IsJoined ||
+            !CanControl)
+        {
+            movement.Stop();
+            return;
+        }
+
+        movement.Move(ReadMoveInput());
         // TODO: InputSlot が null / 未参加(IsJoined == false) / CanControl == false のときは止める。
         //       それ以外は ReadMoveInput() の結果を movement.Move() に渡す。
     }
@@ -60,6 +78,12 @@ public class PlayerController : MonoBehaviour
     /// <summary>操作の受け付けを切り替える。false にしたら、その場で止める。</summary>
     public void SetCanControl(bool canControl)
     {
+        CanControl = canControl;
+
+        if (!CanControl)
+        {
+            movement.Stop();
+        }
         // TODO: CanControl を更新し、false なら movement.Stop() を呼ぶ。
     }
 }
