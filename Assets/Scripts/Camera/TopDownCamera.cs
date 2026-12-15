@@ -18,6 +18,12 @@ public class TopDownCamera : MonoBehaviour
     [Tooltip("画面の端に残す余白（m）。プレイヤーが画面ギリギリにならないように")]
     [SerializeField] float padding = 2f;
 
+    [Header("Orthographic のときだけ使う")]
+    [Tooltip("一番寄ったときの Orthographic Size（画面の縦の半分の長さ、m）")]
+    [SerializeField] float minOrthographicSize = 5f;
+    [Tooltip("一番引いたときの Orthographic Size（画面の縦の半分の長さ、m）")]
+    [SerializeField] float maxOrthographicSize = 12.5f;
+
     [Header("追従")]
     [Tooltip("目標位置に追いつくまでのおおよその時間（秒）。0 で即座に追従")]
     [SerializeField] float smoothTime = 0.3f;
@@ -28,6 +34,7 @@ public class TopDownCamera : MonoBehaviour
     readonly List<Transform> targets = new List<Transform>();
     Camera cam;
     Vector3 velocity;
+    float orthographicSizeVelocity;
 
     void Awake()
     {
@@ -93,11 +100,48 @@ public class TopDownCamera : MonoBehaviour
     /// <summary>
     /// 全員が画面に入る距離を返す（minDistance〜maxDistance に収める）。
     /// 2人が離れるほど遠くなる。
+    /// Orthographic のときは距離で映る大きさが変わらないので、距離は maxDistance で固定し、
+    /// 代わりに orthographicSize を変えてズームする。
+    /// snap が true なら、ズームを補間せずに即座に合わせる。
     /// </summary>
-    float CalculateDistance()
+    float CalculateDistance(bool snap = false)
     {
+        if (cam.orthographic)
+        {
+            // 人数が 0〜1 人のときも毎回更新する（2P が抜けたらズームが戻るように）
+            float targetSize = CalculateOrthographicSize();
+            cam.orthographicSize = snap || smoothTime <= 0f
+                ? targetSize
+                : Mathf.SmoothDamp(cam.orthographicSize, targetSize, ref orthographicSizeVelocity, smoothTime);
+            if (snap) orthographicSizeVelocity = 0f;
+
+            // 人数が変わってもカメラの位置が前後に飛ばないよう、距離は常に同じ
+            return maxDistance;
+        }
+
         if (targets.Count <= 1) return minDistance;
 
+        // Perspective の場合：視野角（FOV）から必要なカメラ距離を三角関数で計算
+        float halfFovRad = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
+        float requiredDistance = (CalculateRequiredVerticalSize() * 0.5f) / Mathf.Tan(halfFovRad);
+
+        return Mathf.Clamp(requiredDistance, minDistance, maxDistance);
+    }
+
+    /// <summary>
+    /// Orthographic のときの、全員が画面に入る orthographicSize（minOrthographicSize〜maxOrthographicSize）。
+    /// </summary>
+    float CalculateOrthographicSize()
+    {
+        if (targets.Count <= 1) return minOrthographicSize;
+        return Mathf.Clamp(CalculateRequiredVerticalSize() * 0.5f, minOrthographicSize, maxOrthographicSize);
+    }
+
+    /// <summary>
+    /// 全員を映すのに必要な、画面の縦方向の大きさ（m）。余白込み。
+    /// </summary>
+    float CalculateRequiredVerticalSize()
+    {
         Bounds bounds = GetTargetBounds();
 
         // 上下・左右の必要サイズに余白（padding * 2）を足す
@@ -109,20 +153,7 @@ public class TopDownCamera : MonoBehaviour
         float projectedHeight = depth * Mathf.Sin(radAngle);
 
         // 画面の縦横比（aspect）を考慮して、縦と横のどちらを基準にすべきか判定
-        float requiredVerticalSize = Mathf.Max(projectedHeight, width / cam.aspect);
-
-        if (cam.orthographic)
-        {
-            // Orthographic の場合は orthographicSize を変更し、カメラ距離は固定値を返す
-            cam.orthographicSize = Mathf.Clamp(requiredVerticalSize * 0.5f, minDistance * 0.5f, maxDistance * 0.5f);
-            return maxDistance;
-        }
-
-        // Perspective の場合：視野角（FOV）から必要なカメラ距離を三角関数で計算
-        float halfFovRad = cam.fieldOfView * 0.5f * Mathf.Deg2Rad;
-        float requiredDistance = (requiredVerticalSize * 0.5f) / Mathf.Tan(halfFovRad);
-
-        return Mathf.Clamp(requiredDistance, minDistance, maxDistance);
+        return Mathf.Max(projectedHeight, width / cam.aspect);
     }
 
     /// <summary>全対象を囲む範囲を返す。</summary>
@@ -147,7 +178,7 @@ public class TopDownCamera : MonoBehaviour
         targets.RemoveAll(t => t == null);
 
         Vector3 focusPoint = CalculateFocusPoint();
-        float distance = CalculateDistance();
+        float distance = CalculateDistance(snap: true);
 
         Quaternion rot = Quaternion.Euler(angle, 0f, 0f);
         transform.position = focusPoint - (rot * Vector3.forward) * distance;
