@@ -11,6 +11,7 @@ using UnityEngine;
 ///   ・やり直し（プレイヤーと IResettable を最初の状態に戻す）
 /// ギミックの中身は知らない。ギミック側から「クリア」「やり直し」を伝えたいときはこのクラスのメソッドを呼ぶ。
 /// </summary>
+[DefaultExecutionOrder(-500)] // 他のスクリプトの OnEnable より先に Current を用意する
 public class StageManager : MonoBehaviour
 {
     public static StageManager Current { get; private set; }

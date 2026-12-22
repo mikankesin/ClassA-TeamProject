@@ -1,16 +1,14 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
-
-// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
-#pragma warning disable CS0169, CS0414, CS0649
 
 /// <summary>
 /// ステージクリア画面。StageManager.StageCleared で表示する。各ステージシーンの Canvas に付ける。
 /// </summary>
 public class StageClearUI : MonoBehaviour
 {
-    [Tooltip("画面全体（表示 / 非表示を切り替える）")]
+    [Tooltip("画面全体（表示 / 非表示を切り替える）。このスクリプトを付けたオブジェクト自身は入れないこと")]
     [SerializeField] GameObject panel;
 
     [SerializeField] TMP_Text stageNameText;
@@ -22,51 +20,69 @@ public class StageClearUI : MonoBehaviour
 
     void OnEnable()
     {
-        // TODO: StageManager.Current の StageCleared を購読、ボタンの onClick を登録。最初は Hide()。
-        //       StageManager.Current がまだ null の場合があるので、Start で購読してもよい。
+        nextButton.onClick.AddListener(OnNextClicked);
+        retryButton.onClick.AddListener(OnRetryClicked);
+        titleButton.onClick.AddListener(OnTitleClicked);
+        if (StageManager.Current != null) StageManager.Current.StageCleared += Show;
+        Hide();
     }
 
     void OnDisable()
     {
-        // TODO: 購読と onClick の登録を解除。
-    }
-
-    void OnStageCleared(StageResult result)
-    {
-        // TODO: Show(result)。
+        nextButton.onClick.RemoveListener(OnNextClicked);
+        retryButton.onClick.RemoveListener(OnRetryClicked);
+        titleButton.onClick.RemoveListener(OnTitleClicked);
+        if (StageManager.Current != null) StageManager.Current.StageCleared -= Show;
     }
 
     public void Show(StageResult result)
     {
-        // TODO: ステージ名と FormatTime(result.ClearTime) を表示して panel を出す。
-        //       最後のステージなら nextButton を隠す（GameManager の StageDatabase.GetNextStage で判定）。
-        //       nextButton（無ければ retryButton）を選択状態にする。
+        // ステージのシーンを直接再生したときは Stage が null になる
+        stageNameText.text = result.Stage != null ? result.Stage.DisplayName : "STAGE CLEAR";
+        clearTimeText.text = FormatTime(result.ClearTime);
+
+        // 最後のステージでは「次へ」を出さない
+        bool hasNext = HasNextStage(result.Stage);
+        nextButton.gameObject.SetActive(hasNext);
+
+        panel.SetActive(true);
+        EventSystem.current.SetSelectedGameObject((hasNext ? nextButton : retryButton).gameObject);
+
+        if (AudioManager.Instance != null) AudioManager.Instance.StopBgm();
+        AudioManager.TryPlaySe(s => s.JingleStageClear);
     }
 
-    public void Hide()
+    public void Hide() => panel.SetActive(false);
+
+    static bool HasNextStage(StageData stage)
     {
-        // TODO: panel を非表示。
+        var game = GameManager.Instance;
+        return stage != null && game != null && game.StageDatabase != null
+            && game.StageDatabase.GetNextStage(stage) != null;
     }
 
     /// <summary>秒を「1:23.45」のような文字列にする。</summary>
     static string FormatTime(float seconds)
     {
-        // TODO: 分・秒・1/100秒に分けて文字列にする。
-        return string.Empty;
+        int centiseconds = Mathf.FloorToInt(seconds * 100f);
+        return $"{centiseconds / 6000}:{centiseconds / 100 % 60:00}.{centiseconds % 100:00}";
     }
 
     void OnNextClicked()
     {
-        // TODO: GameManager.Instance.GoToNextStage()。
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        GameManager.Instance.GoToNextStage();
     }
 
     void OnRetryClicked()
     {
-        // TODO: GameManager.Instance.RestartStage()。
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        GameManager.Instance.RestartStage();
     }
 
     void OnTitleClicked()
     {
-        // TODO: GameManager.Instance.GoToTitle()。
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        GameManager.Instance.GoToTitle();
     }
 }
