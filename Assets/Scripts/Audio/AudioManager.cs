@@ -1,20 +1,21 @@
+using System;
 using System.Collections;
 using UnityEngine;
-
-// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
-#pragma warning disable CS0169, CS0414, CS0649
 
 /// <summary>
 /// BGM と効果音を鳴らす窓口。シーンをまたいで1つだけ存在する。
 ///
 /// 使い方:
-///   AudioManager.Instance.PlayBgm(clip);
-///   AudioManager.Instance.PlaySe(clip);                      // 画面全体に鳴らす（UI 音など）
+///   AudioManager.TryPlayBgm(s => s.BgmTitle);                // SoundLibrary の曲を流す
+///   AudioManager.TryPlaySe(s => s.UiSubmit);                 // SoundLibrary の効果音を鳴らす
+///   AudioManager.Instance.PlayBgm(clip);                     // SoundLibrary に無い曲（ステージの BGM など）
 ///   AudioManager.Instance.PlaySeAt(clip, transform.position); // その場所から鳴らす（足音・ギミック音など）
 ///
+/// TryPlay～ は、AudioManager や SoundLibrary が無いシーン（テスト用など）では何もしない。
+///
 /// 音量は 0..1。設定画面から SetXxxVolume を呼び、SaveVolumes で保存する。
-/// AudioMixer を使う形に変えてもよい（その場合は音量設定を Mixer の Exposed Parameter に流す）。
 /// </summary>
+[DefaultExecutionOrder(-500)] // 他のスクリプトの OnEnable より先に Instance を用意する
 public class AudioManager : MonoBehaviour
 {
     public static AudioManager Instance { get; private set; }
@@ -31,7 +32,7 @@ public class AudioManager : MonoBehaviour
     [Tooltip("ゲームで使う音の一覧（Assets/Data/Audio/SoundLibrary.asset）")]
     [SerializeField] SoundLibrary library;
 
-    /// <summary>ゲームで使う音の一覧。例: AudioManager.Instance.PlaySe(AudioManager.Instance.Library.UiSubmit)</summary>
+    /// <summary>ゲームで使う音の一覧。</summary>
     public SoundLibrary Library => library;
 
     const string MasterVolumeKey = "Audio.MasterVolume";
@@ -45,14 +46,15 @@ public class AudioManager : MonoBehaviour
     /// <summary>今流れている BGM（無ければ null）。</summary>
     public AudioClip CurrentBgm { get; private set; }
 
+    float BgmOutputVolume => MasterVolume * BgmVolume;
+    float SeOutputVolume => MasterVolume * SeVolume;
+
     int activeBgmIndex;
     Coroutine bgmFadeRoutine;
 
     void Awake()
     {
-        // TODO: すでに Instance があれば自分を Destroy、なければ Instance = this にして DontDestroyOnLoad。
-        //       LoadVolumes() → ApplyVolumes()。
-        if (Instance != null && Instance != this)
+        if (Instance != null)
         {
             Destroy(gameObject);
             return;
@@ -65,120 +67,105 @@ public class AudioManager : MonoBehaviour
         ApplyVolumes();
     }
 
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
+    // ---------------- SoundLibrary の音を鳴らす ----------------
+
+    /// <summary>SoundLibrary の曲を流す。例: AudioManager.TryPlayBgm(s => s.BgmTitle)</summary>
+    public static void TryPlayBgm(Func<SoundLibrary, AudioClip> pick)
+    {
+        if (Instance != null && Instance.library != null) Instance.PlayBgm(pick(Instance.library));
+    }
+
+    /// <summary>SoundLibrary の効果音を鳴らす。例: AudioManager.TryPlaySe(s => s.UiSubmit)</summary>
+    public static void TryPlaySe(Func<SoundLibrary, AudioClip> pick)
+    {
+        if (Instance != null && Instance.library != null) Instance.PlaySe(pick(Instance.library));
+    }
+
     // ---------------- BGM ----------------
 
-    /// <summary>BGM を流す。同じ曲が流れていれば何もしない。今の曲からはクロスフェードで切り替える。</summary>
+    /// <summary>BGM を流す。同じ曲がすでに流れていれば何もしない。別の曲ならクロスフェードする。</summary>
     public void PlayBgm(AudioClip clip)
     {
-        // TODO: clip が null か CurrentBgm と同じなら何もしない。
-        //       使っていない方の bgmSource に clip を入れて再生し、CrossFadeRoutine で入れ替える。
-        if (clip == null || CurrentBgm == clip)
-            return;
+        if (clip == null || clip == CurrentBgm) return;
 
-        if (bgmSources == null || bgmSources.Length < 2)
+        if (bgmSources.Length < 2 || bgmSources[0] == null || bgmSources[1] == null)
         {
-            Debug.LogError("[AudioManager] BGM用AudioSourceが2つ必要です。");
+            Debug.LogError("[AudioManager] Bgm Sources に AudioSource を2つ設定してください。", this);
             return;
         }
 
-        if (bgmFadeRoutine != null)
-            StopCoroutine(bgmFadeRoutine);
-
-        int nextIndex = 1 - activeBgmIndex;
-
-        AudioSource from = bgmSources[activeBgmIndex];
-        AudioSource to = bgmSources[nextIndex];
-
-        if (to == null)
-            return;
-
-        to.Stop();
-        to.clip = clip;
-        to.loop = true;
-        to.volume = 0f;
-        to.Play();
-
+        activeBgmIndex = 1 - activeBgmIndex;
         CurrentBgm = clip;
-        activeBgmIndex = nextIndex;
 
-        bgmFadeRoutine = StartCoroutine(
-            CrossFadeRoutine(from, to)
-        );
+        var next = bgmSources[activeBgmIndex];
+        next.Stop();
+        next.clip = clip;
+        next.loop = true;
+        next.volume = 0f;
+        next.Play();
+
+        StartBgmFade(next);
     }
 
     /// <summary>BGM を止める（フェードアウト）。</summary>
     public void StopBgm()
     {
-        // TODO: 今の bgmSource をフェードアウトして止める。CurrentBgm = null。
-        if (bgmSources == null || bgmSources.Length < 2)
-            return;
-
-        if (bgmFadeRoutine != null)
-            StopCoroutine(bgmFadeRoutine);
-
-        AudioSource from = bgmSources[activeBgmIndex];
-
         CurrentBgm = null;
-
-        bgmFadeRoutine = StartCoroutine(
-            CrossFadeRoutine(from, null)
-        );
+        StartBgmFade(null);
     }
 
-    IEnumerator CrossFadeRoutine(AudioSource from, AudioSource to)
+    /// <summary>target だけを残し、それ以外の BGM をフェードアウトして止める。null なら全部止める。</summary>
+    void StartBgmFade(AudioSource target)
     {
-        // TODO: bgmFadeDuration 秒かけて from の音量を 0、to の音量を BGM 音量にする。終わったら from を Stop。
-        //       ポーズ中でも進むよう Time.unscaledDeltaTime を使う。
-        float duration = Mathf.Max(0f, bgmFadeDuration);
+        if (bgmFadeRoutine != null) StopCoroutine(bgmFadeRoutine);
+        bgmFadeRoutine = null;
 
-        float fromStart = from != null ? from.volume : 0f;
+        if (bgmFadeDuration > 0f) bgmFadeRoutine = StartCoroutine(BgmFadeRoutine(target));
+        else FinishBgmFade(target);
+    }
 
-        float targetVolume = MasterVolume * BgmVolume;
+    IEnumerator BgmFadeRoutine(AudioSource target)
+    {
+        // フェードの途中で呼ばれることもあるので、今の音量から始める
+        var startVolumes = Array.ConvertAll(bgmSources, s => s != null ? s.volume : 0f);
 
-        if (duration <= 0f)
+        // ポーズ中でも進むように unscaledDeltaTime を使う
+        for (float elapsed = 0f; elapsed < bgmFadeDuration; elapsed += Time.unscaledDeltaTime)
         {
-            if (from != null)
+            float t = elapsed / bgmFadeDuration;
+            for (int i = 0; i < bgmSources.Length; i++)
             {
-                from.Stop();
-                from.volume = 0f;
+                if (bgmSources[i] == null) continue;
+                float endVolume = bgmSources[i] == target ? BgmOutputVolume : 0f;
+                bgmSources[i].volume = Mathf.Lerp(startVolumes[i], endVolume, t);
             }
-
-            if (to != null)
-                to.volume = targetVolume;
-
-            bgmFadeRoutine = null;
-            yield break;
-        }
-
-        float elapsed = 0f;
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-
-            float t = Mathf.Clamp01(elapsed / duration);
-
-            if (from != null)
-                from.volume = Mathf.Lerp(fromStart, 0f, t);
-
-            if (to != null)
-                to.volume = Mathf.Lerp(0f, targetVolume, t);
-
             yield return null;
         }
 
-        if (from != null)
-        {
-            from.Stop();
-            from.volume = 0f;
-        }
+        FinishBgmFade(target);
+    }
 
-        if (to != null)
-            to.volume = MasterVolume * BgmVolume;
-
+    void FinishBgmFade(AudioSource target)
+    {
         bgmFadeRoutine = null;
-        //yield break;
-
+        foreach (var source in bgmSources)
+        {
+            if (source == null) continue;
+            if (source == target)
+            {
+                source.volume = BgmOutputVolume;
+            }
+            else
+            {
+                source.Stop();
+                source.volume = 0f;
+            }
+        }
     }
 
     // ---------------- 効果音 ----------------
@@ -186,29 +173,18 @@ public class AudioManager : MonoBehaviour
     /// <summary>効果音を鳴らす（場所に関係なく同じ大きさで聞こえる）。</summary>
     public void PlaySe(AudioClip clip, float volumeScale = 1f)
     {
-        // TODO: seSource.PlayOneShot(clip, volumeScale)。clip が null なら何もしない。
-        if (clip == null || seSource == null)
-            return;
-
-        seSource.PlayOneShot(
-            clip,
-            Mathf.Clamp01(volumeScale)
-        );
+        if (clip == null || seSource == null) return;
+        seSource.PlayOneShot(clip, volumeScale); // 音量設定は seSource.volume に反映済み
     }
 
-    /// <summary>効果音をその場所から鳴らす。</summary>
+    /// <summary>
+    /// 効果音をその場所から鳴らす。
+    /// 見下ろしでカメラが遠いと小さく聞こえるので、聞こえ方を見て PlaySe と使い分ける。
+    /// </summary>
     public void PlaySeAt(AudioClip clip, Vector3 position, float volumeScale = 1f)
     {
-        // TODO: AudioSource.PlayClipAtPoint(clip, position, 実際の効果音の音量 × volumeScale)。
-        //       見下ろしでカメラが遠いと小さく聞こえるので、聞こえ方を見て PlaySe と使い分ける。
-        if (clip == null)
-            return;
-
-        AudioSource.PlayClipAtPoint(
-            clip,
-            position,
-            MasterVolume * SeVolume * Mathf.Clamp01(volumeScale)
-        );
+        if (clip == null) return;
+        AudioSource.PlayClipAtPoint(clip, position, SeOutputVolume * volumeScale);
     }
 
     // ---------------- 音量 ----------------
@@ -217,45 +193,27 @@ public class AudioManager : MonoBehaviour
     {
         MasterVolume = Mathf.Clamp01(volume);
         ApplyVolumes();
-        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
-
     }
 
     public void SetBgmVolume(float volume)
     {
         BgmVolume = Mathf.Clamp01(volume);
         ApplyVolumes();
-        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
     }
 
     public void SetSeVolume(float volume)
     {
         SeVolume = Mathf.Clamp01(volume);
         ApplyVolumes();
-        // TODO: Mathf.Clamp01 して保存 → ApplyVolumes()。
     }
 
     /// <summary>今の音量設定を AudioSource に反映する。</summary>
     void ApplyVolumes()
     {
-        if (seSource != null)
-            seSource.volume = MasterVolume * SeVolume;
+        if (seSource != null) seSource.volume = SeOutputVolume;
 
-        if (bgmSources == null)
-            return;
-
-        for (int i = 0; i < bgmSources.Length; i++)
-        {
-            if (bgmSources[i] == null)
-                continue;
-
-            if (i == activeBgmIndex && bgmSources[i].isPlaying)
-            {
-                if (bgmFadeRoutine == null)
-                    bgmSources[i].volume = MasterVolume * BgmVolume;
-            }
-        }
-        // TODO: 再生中の BGM の音量 = MasterVolume × BgmVolume、seSource の音量 = MasterVolume × SeVolume。
+        // フェード中は BgmFadeRoutine が新しい音量に合わせてくれる
+        if (CurrentBgm != null && bgmFadeRoutine == null) bgmSources[activeBgmIndex].volume = BgmOutputVolume;
     }
 
     /// <summary>音量設定を保存する（設定画面を閉じるときに呼ぶ）。</summary>
@@ -264,28 +222,14 @@ public class AudioManager : MonoBehaviour
         PlayerPrefs.SetFloat(MasterVolumeKey, MasterVolume);
         PlayerPrefs.SetFloat(BgmVolumeKey, BgmVolume);
         PlayerPrefs.SetFloat(SeVolumeKey, SeVolume);
-
         PlayerPrefs.Save();
-        // TODO: PlayerPrefs に3つ保存して PlayerPrefs.Save()。
     }
 
     void LoadVolumes()
     {
-        MasterVolume = PlayerPrefs.GetFloat(
-            MasterVolumeKey, 1f);
-
-        BgmVolume = PlayerPrefs.GetFloat(
-            BgmVolumeKey, 0.7f);
-
-        SeVolume = PlayerPrefs.GetFloat(
-            SeVolumeKey, 1f);
-        // TODO: PlayerPrefs から読む（無ければ今の初期値のまま）。
-    }
-
-    //追加
-    void OnDestroy()
-    {
-        if (Instance == this)
-            Instance = null;
+        // 保存されていなければ、今の初期値のまま
+        MasterVolume = PlayerPrefs.GetFloat(MasterVolumeKey, MasterVolume);
+        BgmVolume = PlayerPrefs.GetFloat(BgmVolumeKey, BgmVolume);
+        SeVolume = PlayerPrefs.GetFloat(SeVolumeKey, SeVolume);
     }
 }

@@ -27,6 +27,7 @@ public enum GameState
 ///   ・シーンの読み込みそのもの → SceneLoader
 ///   ・ステージ内のクリア判定 → StageManager（クリアしたら CompleteStage を呼んでくる）
 /// </summary>
+[DefaultExecutionOrder(-500)] // 他のスクリプトの OnEnable より先に Instance を用意する
 public class GameManager : MonoBehaviour
 {
     public static GameManager Instance { get; private set; }
@@ -81,6 +82,7 @@ public class GameManager : MonoBehaviour
     public void StartStage(StageData stage)
     {
         // TODO: CurrentStage = stage → InputManager.JoiningEnabled = false →
+        //       InputManager.SetModeAll(InputMode.Player)（クリア画面やポーズからは UI モードのまま来るため）→
         //       SceneLoader で stage.SceneName を読む → ChangeState(Playing)。
     }
 

@@ -1,8 +1,6 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
-
-// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
-#pragma warning disable CS0169, CS0414, CS0649
 
 /// <summary>
 /// ポーズメニュー。GameManager の状態が Paused になったら表示する。
@@ -10,7 +8,7 @@ using UnityEngine.UI;
 /// </summary>
 public class PauseMenuUI : MonoBehaviour
 {
-    [Tooltip("メニュー全体（表示 / 非表示を切り替える）")]
+    [Tooltip("メニュー全体（表示 / 非表示を切り替える）。このスクリプトを付けたオブジェクト自身は入れないこと")]
     [SerializeField] GameObject panel;
 
     [SerializeField] Button resumeButton;
@@ -19,84 +17,57 @@ public class PauseMenuUI : MonoBehaviour
 
     void OnEnable()
     {
-        // TODO: GameManager.Instance.StateChanged を購読、ボタンの onClick を登録。最初は Hide()。
-        if (GameManager.Instance != null)
-            GameManager.Instance.StateChanged += OnGameStateChanged;
-
-        if (resumeButton != null)
-            resumeButton.onClick.AddListener(OnResumeClicked);
-
-        if (restartButton != null)
-            restartButton.onClick.AddListener(OnRestartClicked);
-
-        if (titleButton != null)
-            titleButton.onClick.AddListener(OnTitleClicked);
-
+        resumeButton.onClick.AddListener(OnResumeClicked);
+        restartButton.onClick.AddListener(OnRestartClicked);
+        titleButton.onClick.AddListener(OnTitleClicked);
+        if (GameManager.Instance != null) GameManager.Instance.StateChanged += OnGameStateChanged;
         Hide();
     }
 
     void OnDisable()
     {
-        // TODO: 購読と onClick の登録を解除。
-        if (GameManager.Instance != null)
-            GameManager.Instance.StateChanged -= OnGameStateChanged;
-
-        if (resumeButton != null)
-            resumeButton.onClick.RemoveListener(OnResumeClicked);
-
-        if (restartButton != null)
-            restartButton.onClick.RemoveListener(OnRestartClicked);
-
-        if (titleButton != null)
-            titleButton.onClick.RemoveListener(OnTitleClicked);
+        resumeButton.onClick.RemoveListener(OnResumeClicked);
+        restartButton.onClick.RemoveListener(OnRestartClicked);
+        titleButton.onClick.RemoveListener(OnTitleClicked);
+        if (GameManager.Instance != null) GameManager.Instance.StateChanged -= OnGameStateChanged;
     }
 
     void OnGameStateChanged(GameState previous, GameState current)
     {
-        // TODO: current が Paused なら Show()、Paused から抜けたら Hide()。
         if (current == GameState.Paused)
+        {
+            AudioManager.TryPlaySe(s => s.UiPause);
             Show();
+        }
         else if (previous == GameState.Paused)
+        {
             Hide();
+        }
     }
 
     public void Show()
     {
-        // TODO: panel を表示し、resumeButton を選択状態にする（EventSystem.current.SetSelectedGameObject）。
-        if (panel != null)
-            panel.SetActive(true);
-
-        if (EventSystem.current != null &&
-            resumeButton != null)
-        {
-            EventSystem.current.SetSelectedGameObject(
-                resumeButton.gameObject
-            );
-        }
+        panel.SetActive(true);
+        EventSystem.current.SetSelectedGameObject(resumeButton.gameObject);
     }
 
-    public void Hide()
-    {
-        // TODO: panel を非表示。
-        if (panel != null)
-            panel.SetActive(false);
-    }
+    public void Hide() => panel.SetActive(false);
 
     void OnResumeClicked()
     {
-        // TODO: GameManager.Instance.ResumeGame()。
-        GameManager.Instance?.ResumeGame();
+        AudioManager.TryPlaySe(s => s.UiCancel);
+        GameManager.Instance.ResumeGame();
     }
 
     void OnRestartClicked()
     {
-        // TODO: GameManager.Instance.RestartStage()。
-        GameManager.Instance?.RestartStage();
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        GameManager.Instance.RestartStage();
     }
 
     void OnTitleClicked()
     {
-        // TODO: GameManager.Instance.GoToTitle()。
-        GameManager.Instance?.GoToTitle();
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        GameManager.Instance.GoToTitle();
     }
 }

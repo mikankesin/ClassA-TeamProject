@@ -12,6 +12,7 @@ using UnityEngine;
 /// 使い方:
 ///   SceneLoader.Instance.LoadScene(SceneNames.Title);
 /// </summary>
+[DefaultExecutionOrder(-500)] // 他のスクリプトの OnEnable より先に Instance を用意する
 public class SceneLoader : MonoBehaviour
 {
     public static SceneLoader Instance { get; private set; }

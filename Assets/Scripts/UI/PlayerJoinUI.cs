@@ -1,9 +1,6 @@
 using TMPro;
 using UnityEngine;
 
-// 中身が未実装のあいだ「使っていない変数」の警告を出さないための指定。実装が終わったら消してよい。
-#pragma warning disable CS0169, CS0414, CS0649
-
 /// <summary>
 /// 参加画面。Lobby シーンの Canvas に付ける。
 /// 1P・2P の枠に「ボタンを押して参加」→「参加しました」を表示し、全員そろったらステージを始める。
@@ -29,137 +26,70 @@ public class PlayerJoinUI : MonoBehaviour
     [SerializeField] string waitingText = "ボタンを押して参加";
     [SerializeField] string joinedText = "参加しました！";
 
-    bool gameStarted;
+    bool started;
 
     void OnEnable()
     {
-        // TODO: InputManager.Instance の PlayerJoined / PlayerLeft を購読し、
-        //       参加済みの人のぶんも含めて全スロットを UpdateSlotView する。
-        gameStarted = false;
+        var input = InputManager.Instance;
+        input.PlayerJoined += OnPlayerJoined;
+        input.PlayerLeft += OnPlayerLeft;
 
-        if (InputManager.Instance == null)
-        {
-            Debug.LogError("[PlayerJoinUI] InputManagerがありません。");
-            return;
-        }
+        // 決定（Submit）は UI モードでしか反応しない。これから参加する人にも効く
+        input.SetModeAll(InputMode.UI);
 
-        InputManager.Instance.PlayerJoined += OnPlayerJoined;
-        InputManager.Instance.PlayerLeft += OnPlayerLeft;
-
-        for (int i = 0; i < slots.Length; i++)
-            UpdateSlotView(i);
-
-        UpdateReadyMessage();
+        started = false;
+        RefreshAll();
+        AudioManager.TryPlayBgm(s => s.BgmLobby);
     }
 
     void OnDisable()
     {
-        // TODO: 購読を解除（InputManager.Instance が null のときに注意）。
-        if (InputManager.Instance != null)
-        {
-            InputManager.Instance.PlayerJoined -= OnPlayerJoined;
-            InputManager.Instance.PlayerLeft -= OnPlayerLeft;
-        }
+        var input = InputManager.Instance;
+        if (input == null) return; // ゲーム終了時は先に消えていることがある
+        input.PlayerJoined -= OnPlayerJoined;
+        input.PlayerLeft -= OnPlayerLeft;
     }
 
     void Update()
     {
-        // TODO: IsEveryoneReady() のとき、参加者の誰かが決定ボタンを押したら StartGame()。
-        //       決定ボタンは仮。PlayerInputSlot に該当する操作が無ければ Action("Submit") 等で読む。
-        if (gameStarted || !IsEveryoneReady())
-            return;
+        if (started || !IsEveryoneReady()) return;
 
-        InputManager input = InputManager.Instance;
-
-        if (input == null)
-            return;
-
-        foreach (PlayerInputSlot slot in input.Players)
+        foreach (var slot in InputManager.Instance.Players)
         {
-            if (!slot.IsJoined)
-                continue;
-
-            // GameControls.inputactions に Submit が必要
-            if (slot.WasPressedThisFrame("Submit"))
-            {
-                StartGame();
-                return;
-            }
+            // 参加するために押したボタンは、WasPressedThisFrame 側で無視される
+            if (!slot.IsJoined || !slot.WasPressedThisFrame("Submit")) continue;
+            StartGame();
+            return;
         }
     }
 
     void OnPlayerJoined(PlayerInputSlot slot)
     {
-        // TODO: UpdateSlotView(slot.Index) と UpdateReadyMessage()。参加音を鳴らすならここで。
-        UpdateSlotView(slot.Index);
-        UpdateReadyMessage();
+        RefreshAll();
+        AudioManager.TryPlaySe(s => s.GetJoinSe(slot.Index));
+    }
 
-        if (AudioManager.Instance != null &&
-            AudioManager.Instance.Library != null)
+    void OnPlayerLeft(PlayerInputSlot slot) => RefreshAll();
+
+    /// <summary>全員の枠と「スタート」の案内を、今の参加状態に合わせる。</summary>
+    void RefreshAll()
+    {
+        for (int i = 0; i < slots.Length; i++)
         {
-            AudioManager.Instance.PlaySe(
-                AudioManager.Instance.Library.GetJoinSe(slot.Index)
-            );
+            bool joined = InputManager.Instance.GetPlayer(i).IsJoined;
+            slots[i].statusText.text = joined ? joinedText : waitingText;
         }
-    }
-
-    void OnPlayerLeft(PlayerInputSlot slot)
-    {
-        // TODO: UpdateSlotView(slot.Index) と UpdateReadyMessage()。
-        UpdateSlotView(slot.Index);
-        UpdateReadyMessage();
-    }
-
-    /// <summary>番号 index の枠の表示を、今の参加状態に合わせる。</summary>
-    void UpdateSlotView(int index)
-    {
-        // TODO: GetPlayer(index).IsJoined なら joinedText、そうでなければ waitingText を表示。
-        if (InputManager.Instance == null)
-            return;
-
-        if (index < 0 || index >= slots.Length)
-            return;
-
-        bool joined =
-            InputManager.Instance.GetPlayer(index).IsJoined;
-
-        SlotView view = slots[index];
-
-        if (view.statusText != null)
-            view.statusText.text = joined ? joinedText : waitingText;
-    }
-
-    void UpdateReadyMessage()
-    {
-        // TODO: readyMessage を IsEveryoneReady() のときだけ表示。
-        if (readyMessage != null)
-            readyMessage.SetActive(IsEveryoneReady());
+        readyMessage.SetActive(IsEveryoneReady());
     }
 
     /// <summary>必要な人数（MaxPlayers）が全員参加しているか。</summary>
-    bool IsEveryoneReady()
-    {
-        // TODO: InputManager.Instance.JoinedCount >= MaxPlayers。
-        if (InputManager.Instance == null)
-            return false;
-
-        return InputManager.Instance.JoinedCount >=
-               InputManager.Instance.MaxPlayers;
-        //return false;
-    }
+    static bool IsEveryoneReady() => InputManager.Instance.JoinedCount >= InputManager.Instance.MaxPlayers;
 
     void StartGame()
     {
-        // TODO: GameManager.Instance.StartFirstStage()。二重に呼ばれないよう注意。
-        if (gameStarted)
-            return;
-
-        if (!IsEveryoneReady())
-            return;
-
-        gameStarted = true;
-
-        if (GameManager.Instance != null)
-            GameManager.Instance.StartFirstStage();
+        started = true;
+        AudioManager.TryPlaySe(s => s.UiSubmit);
+        InputManager.Instance.SetModeAll(InputMode.Player);
+        GameManager.Instance.StartFirstStage();
     }
 }
